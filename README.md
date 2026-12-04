@@ -7,3 +7,6 @@ Open `index.html` in a browser. Space pauses, arrow keys skip scenes, click the 
 ## Battle for #1 🥊
 
 `battle.html` is a 15-second parody motion graphic: Claude and ChatGPT logo-bots fight across a leaderboard, a chat window, a tug-of-war bar and a podium, then Meta sneaks in and takes the crown. Not affiliated with any of these companies.
+
+## 🦧 Swing Bunch
+VR + desktop arm-swing multiplayer game with voice chat: https://isaacochoa529-boop.github.io/idk/swing-bunch/
