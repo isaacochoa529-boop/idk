@@ -294,7 +294,7 @@ function updateHands(dt){
    if(!h.held){h.dx+=(h.s*.26-h.dx)*Math.min(1,dt*8);h.dz+=(-.42-h.dz)*Math.min(1,dt*8)}
    h.local.set(h.dx,h.dy,h.dz).applyAxisAngle(UP,yaw).add(camera.position)}}}
 function startTag(){if(it)return;if([...remotes.values()].some(r=>r.it))toast('Someone is already IT 🏃 run!');else{it=true;itT=0;toast("You're IT 🔥 you're faster now, go tag someone!")}}
-let btnLatch=false,let hudT=0,wasAnch=false,stickLatch=false;
+let btnLatch=false,hudT=0,wasAnch=false,stickLatch=false;
 function headOff(){return camera.position.clone().applyQuaternion(rig.quaternion)}
 function turnRig(a){const piv=headOff().add(rig.position);rig.rotation.y+=a;rig.position.copy(piv.sub(headOff()));hands.forEach(h=>h.anch=false);sfx(260,.05,'sine',.12)}
 function physics(dt){
