@@ -38,8 +38,8 @@ input{width:100%;font:inherit;font-size:16px;padding:10px 14px;border:3px solid 
 <button id="play">Let's swing 🚀</button>
 <div class="small" id="modeinfo">Loading…</div>
 </div></div>
-<div id="hud"><span class="pill" id="pp">👥 1</span><span class="pill" id="mic">🎙️ …</span><span class="pill">🗣️ <span id="lvl"><i></i></span></span><span class="pill" id="rm"></span></div>
-<div id="help" class="pill">🖱️ Hold left/right click = slam a hand · drag mouse back = push · let go = FLING · Space = leap · ←/→ turn · Q/E snap turn · G = be IT 🔥 · M mute · T yap</div>
+<div id="hud"><span class="pill" id="pp">👥 1</span><span class="pill" id="mic">🎙️ …</span><span class="pill">🗣️ <span id="lvl"><i></i></span></span><span class="pill" id="rm"></span><span class="pill" id="itp">🏷️ G = start tag</span></div>
+<div id="help" class="pill">🖱️ Hold left/right click = slam a hand · drag mouse back = push · let go = FLING · Space = leap · ←/→ turn · Q/E snap turn · G (VR: A/X) = start tag 🔥 · M mute · T yap</div>
 <div id="toast" class="pill"></div><div id="cross"></div>
 <script type="module">
 /* Internal notes (keep working on updates):
@@ -156,16 +156,19 @@ function makeAvatar(color,name){
  const arms=[-1,1].map(s=>{const sh=S(.07,fur),el=S(.06,fur);const up=new THREE.Mesh(G.cyl,fur),lo=new THREE.Mesh(G.cyl,fur);up.castShadow=lo.castShadow=true;root.add(up,lo);
   const hd=new THREE.Group();root.add(hd);S(.078,skin,0,0,0,hd).scale.set(1,.75,1.2);S(.035,skin,-s*.065,.01,.01,hd);return{s,sh,el,up,lo,hd}});
  const tag=new THREE.Sprite(new THREE.SpriteMaterial({map:tagTex(name,false),transparent:true}));tag.scale.set(.9,.2,1);root.add(tag);
+ const stars=new THREE.Group();stars.visible=false;head.add(stars);const smat=new THREE.MeshBasicMaterial({color:0xffe066});
+ for(let i=0;i<4;i++){const m=new THREE.Mesh(new THREE.OctahedronGeometry(.05),smat);const a=i/4*6.283;m.position.set(Math.cos(a)*.3,.32,Math.sin(a)*.3);stars.add(m)}
  let blinkT=2+Math.random()*3,gold=false;
  const av={root,body,head,legs,tail,eyes,brows,mouth,arms,tag,fur,name,it:false,
   setColor(c){if(!gold)fur.color.set(c);av.color=c},
   setGold(g){gold=g;if(g){fur.color.set(0xffc83d);fur.metalness=.75;fur.roughness=.28}else{fur.metalness=0;fur.roughness=.85;fur.color.set(av.color)}},
+  setStun(v){stars.visible=v},
   setTag(n,it){if(n===av.name&&it===av.it)return;av.name=n;av.it=it;tag.material.map.dispose();tag.material.map=tagTex(n,it);
    fur.emissive.set(it?0x7a1a00:0)},
   pose(hp,yaw,pitch,lw,rw,lvl,t,dt,spd){
    head.position.copy(hp);head.rotation.set(pitch*.7,yaw,0,'YXZ');
    const tp=V(0,-.4,0).add(hp);body.position.copy(tp);body.rotation.set(0,yaw,0);
-   tag.position.set(hp.x,hp.y+.5,hp.z);
+   tag.position.set(hp.x,hp.y+.5,hp.z);if(stars.visible){stars.rotation.y=t*5;head.rotation.z=Math.sin(t*6)*.25}
    const sw=Math.sin(t*9)*Math.min(spd,6)*.08+Math.sin(t*2)*.08;legs[0].rotation.x=sw;legs[1].rotation.x=-sw;tail.position.y=-.12+Math.sin(t*4)*.02;
    // face: talk → mouth opens, eyes widen, brows lift
    mouth.scale.set(1-lvl*.15,1+lvl*5,1);
@@ -184,7 +187,7 @@ function makeAvatar(color,name){
 function seg(m,a,b,r){m.position.copy(a).add(b).multiplyScalar(.5);const v=b.clone().sub(a);m.scale.set(r,v.length(),r);m.quaternion.setFromUnitVectors(UP,v.normalize())}
 
 // ---------- local player ----------
-let myAv=null,started=false,yaw=0,pitch=0,lowGrav=false,gold=false,it=false,tagCool=0,tg=null,tt=0,myName='Monke';
+let myAv=null,started=false,yaw=0,pitch=0,lowGrav=false,gold=false,it=false,tagCool=0,stunT=0,itT=0,tg=null,tt=0,myName='Monke';
 const vel=V(),hist=[],HR=.08;
 const hands=[0,1].map(i=>({s:i?1:-1,local:V(),world:V(),anch:false,anchor:V(),n:V(),cool:0,dx:i?.26:-.26,dy:-.22,dz:-.42,held:false}));
 const spawn=()=>{rig.position.set(0,1.2,2).sub(V(camera.position.x,0,camera.position.z));vel.set(0,0,0);yaw=0;hist.length=0;hands.forEach(h=>h.anch=false)};
@@ -198,7 +201,7 @@ addEventListener('keydown',e=>{if(!started||e.target.tagName==='INPUT')return;ke
  if(typed.endsWith('floaty')){lowGrav=!lowGrav;toast(lowGrav?'🌙 so... floaty':'🪨 heavy again');typed=''}
  if(e.code==='Space'){e.preventDefault();pushBoost=1}
  if(e.code==='KeyQ')yaw+=Math.PI/4;if(e.code==='KeyE')yaw-=Math.PI/4;
- if(e.code==='KeyG'&&!it){it=true;toast("You're IT 🔥 tag someone with your hands!")}
+ if(e.code==='KeyG')startTag();
  if(e.code==='KeyM'&&micStream){micOn=!micOn;micStream.getAudioTracks().forEach(t=>t.enabled=micOn);updMic()}});
 addEventListener('keyup',e=>keys[e.code]=false);
 const cv=renderer.domElement;
@@ -231,14 +234,14 @@ const v3=a=>V(num(a,0),num(a,1),num(a,2));
 function onRemote(id,s){if(!s||typeof s!=='object'||!Array.isArray(s.h)||id===myId)return;
  let r=remotes.get(id);const name=String(s.n||'Monke').slice(0,14),col=/^#[0-9a-f]{6}$/i.test(s.c)?s.c:'#8b5cf6';
  if(!r){r={av:makeAvatar(col,name),h:v3(s.h),l:v3(s.l),r:v3(s.r),yaw:num(s.h,3),pitch:num(s.h,4),lvl:0,lastTT:s.tt,col};remotes.set(id,r);sfx(660,.15,'triangle',.15);toast(`👋 ${name} swung in`)}
- else if(s.tg===myId&&s.tt!==r.lastTT&&!it){it=true;tagCool=2;sfx(300,.3,'square',.2);toast(`🔥 ${name} tagged you! You're IT`)}
+ else if(s.tg===myId&&s.tt!==r.lastTT&&!it){it=true;itT=0;tagCool=3.4;stunT=3;vel.set(0,Math.min(vel.y,0),0);sfx(300,.3,'square',.2);toast(`😵 ${name} tagged you! Stunned... then you're IT 🔥`)}
  r.lastTT=s.tt;r.th=v3(s.h);r.tl=v3(s.l);r.tr=v3(s.r);r.tyaw=num(s.h,3);r.tpitch=num(s.h,4);r.tlvl=clamp(+s.v||0,0,1);r.seen=performance.now();
- if(col!==r.col){r.col=col;r.av.setColor(col)}r.av.setGold(!!s.g);r.av.setTag(name,!!s.it);updCount()}
+ if(col!==r.col){r.col=col;r.av.setColor(col)}r.av.setGold(!!s.g);r.av.setTag(name,!!s.it);r.it=!!s.it;r.av.setStun(!!s.st);updCount()}
 function onLeave(id){const r=remotes.get(id);if(!r)return;r.av.dispose();if(r.voice)r.voice.stop();remotes.delete(id);updCount()}
 function updCount(){$('pp').textContent='👥 '+(remotes.size+1)}
 const r2=x=>Math.round(x*100)/100;
 function myState(){const hp=camera.getWorldPosition(V());const e=new THREE.Euler().setFromQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()),'YXZ');
- return{n:myName,c:myColor,h:[r2(hp.x),r2(hp.y),r2(hp.z),r2(e.y),r2(e.x)],l:hands[0].world.toArray().map(r2),r:hands[1].world.toArray().map(r2),v:r2(myLvl),it:it?1:0,g:gold?1:0,tg,tt}}
+ return{n:myName,c:myColor,h:[r2(hp.x),r2(hp.y),r2(hp.z),r2(e.y),r2(e.x)],l:hands[0].world.toArray().map(r2),r:hands[1].world.toArray().map(r2),v:r2(myLvl),st:stunT>0?1:0,it:it?1:0,g:gold?1:0,tg,tt}}
 async function startRoom(code){
  const lobby=await Promise.race([window.claude.use('room'),new Promise(r=>setTimeout(()=>r(null),10000))]).catch(()=>null);
  if(!lobby){$('rm').textContent='🏝️ solo (no room)';return}
@@ -290,21 +293,23 @@ function updateHands(dt){
   else{const ty=pushBoost>0&&h.anch?-.92:h.held?-.68:-.22;h.dy+=(ty-h.dy)*Math.min(1,dt*16);
    if(!h.held){h.dx+=(h.s*.26-h.dx)*Math.min(1,dt*8);h.dz+=(-.42-h.dz)*Math.min(1,dt*8)}
    h.local.set(h.dx,h.dy,h.dz).applyAxisAngle(UP,yaw).add(camera.position)}}}
-let wasAnch=false,stickLatch=false;
+function startTag(){if(it)return;if([...remotes.values()].some(r=>r.it))toast('Someone is already IT 🏃 run!');else{it=true;itT=0;toast("You're IT 🔥 you're faster now, go tag someone!")}}
+let btnLatch=false,let hudT=0,wasAnch=false,stickLatch=false;
 function headOff(){return camera.position.clone().applyQuaternion(rig.quaternion)}
 function turnRig(a){const piv=headOff().add(rig.position);rig.rotation.y+=a;rig.position.copy(piv.sub(headOff()));hands.forEach(h=>h.anch=false);sfx(260,.05,'sine',.12)}
 function physics(dt){
  const corr=V();let n=0;
+ if(stunT>0)for(const h of hands){h.anch=false;h.cool=Math.max(h.cool,.05)}
  for(const h of hands){h.cool-=dt;const target=rig.position.clone().add(h.local);
   if(h.anch){h.t+=dt;if(h.n.y<.65){h.anchor.y-=(.5+h.t*2.6)*dt;if(h.t>1.1||h.n.y<-.3){h.anch=false;h.cool=.35}}}
   if(h.anch){if(target.clone().sub(h.anchor).dot(h.n)>.025)h.anch=false;else{corr.add(h.anchor.clone().sub(target));n++;continue}}
   if(h.cool<=0){const p=target.clone(),nn=pushOut(p,HR);if(nn){h.anch=true;h.t=0;h.anchor.copy(p);h.n.copy(nn);corr.add(p.sub(target));n++;sfx(140+Math.random()*60,.07,'sine',.35);
    const src=grips.find(g=>g.userData.side===(h.s<0?'left':'right'))?.userData.src;src?.gamepad?.hapticActuators?.[0]?.pulse?.(.4,30)}}}
- if(pushBoost>0&&n){const av=hist.reduce((a,b)=>a.add(b),V()).divideScalar(hist.length||1);vel.copy(av).multiplyScalar(1.2).add(V(0,4.6,0)).addScaledVector(V(-Math.sin(yaw),0,-Math.cos(yaw)),1.6);
+ if(pushBoost>0&&n){const av=hist.reduce((a,b)=>a.add(b),V()).divideScalar(hist.length||1);vel.copy(av).multiplyScalar(it?1.5:1.2).add(V(0,it?5.4:4.6,0)).addScaledVector(V(-Math.sin(yaw),0,-Math.cos(yaw)),1.6);
   hands.forEach(h=>{h.anch=false;h.cool=.3});n=0;wasAnch=false;hist.length=0;sfx(400,.18,'triangle',.25)}
  pushBoost=0;
  if(n){corr.divideScalar(n);rig.position.add(corr);hist.push(corr.clone().divideScalar(dt));if(hist.length>6)hist.shift();vel.set(0,0,0);wasAnch=true}
- else{if(wasAnch&&hist.length){const av=hist.reduce((a,b)=>a.add(b),V()).divideScalar(hist.length);if(av.length()>.6)vel.copy(av).multiplyScalar(1.15);if(vel.length()>8.5)vel.setLength(8.5);hist.length=0}
+ else{if(wasAnch&&hist.length){const av=hist.reduce((a,b)=>a.add(b),V()).divideScalar(hist.length);if(av.length()>.6)vel.copy(av).multiplyScalar(it?1.45:1.15);const cap=it?11.5:8.5;if(vel.length()>cap)vel.setLength(cap);hist.length=0}
   wasAnch=false;vel.y-=(lowGrav?2.6:9.8)*dt;rig.position.addScaledVector(vel,dt)}
  const head=headOff().add(rig.position);
  for(const[off,r]of[[0,.2],[-.32,.3]]){const p=head.clone();p.y+=off;const q=p.clone(),nn=pushOut(q,r);
@@ -317,6 +322,7 @@ renderer.setAnimationLoop(()=>{
  if(!renderer.xr.isPresenting){if(started){if(keys.ArrowLeft)yaw+=dt*2.2;if(keys.ArrowRight)yaw-=dt*2.2}camera.rotation.set(pitch,yaw,0,'YXZ')}
  if(started){
   if(renderer.xr.isPresenting){let sx=0;for(const g of grips){const ax=g.userData.src?.gamepad?.axes;if(ax&&g.userData.side==='right')sx=ax[2]||ax[0]||0}
+   const pr=grips.some(g=>g.userData.src?.gamepad?.buttons?.[4]?.pressed);if(pr&&!btnLatch)startTag();btnLatch=pr;
    if(Math.abs(sx)>.65){if(!stickLatch){stickLatch=true;turnRig(sx>0?-Math.PI/4:Math.PI/4)}}else if(Math.abs(sx)<.3)stickLatch=false}
   updateHands(dt);physics(dt);readLevel(dt);
   const hp=camera.getWorldPosition(V()),e=new THREE.Euler().setFromQuaternion(camera.getWorldQuaternion(tmpQ),'YXZ');
@@ -325,7 +331,9 @@ renderer.setAnimationLoop(()=>{
   // golden ring
   if(!gold&&(hp.distanceTo(ring.position)<.9||hands.some(h=>h.world.distanceTo(ring.position)<.6))){gold=true;myAv.setGold(true);sfx(880,.4,'triangle',.3);setTimeout(()=>sfx(1320,.5,'triangle',.25),120);toast('✨ shiny!')}
   // tag
-  tagCool-=dt;
+  tagCool-=dt;if(stunT>0){stunT-=dt;vel.x*=.9;vel.z*=.9;if(stunT<=0)toast('🔥 GO! Tag someone!')}if(it)itT+=dt;
+  myAv.setStun(stunT>0);hudT-=dt;if(hudT<=0){hudT=.25;const w=[...remotes.values()].find(r=>r.it);
+   $('itp').textContent=stunT>0?`😵 stunned ${stunT.toFixed(1)}s`:it?`🔥 YOU'RE IT · ${Math.floor(itT)}s · speed boost`:w?`🔥 IT: ${w.av.name} · run!`:'🏷️ G = start tag'}
   for(const[id,r]of remotes){const k=1-Math.exp(-dt*14);r.h.lerp(r.th,k);r.l.lerp(r.tl,k);r.r.lerp(r.tr,k);r.yaw+=Math.atan2(Math.sin(r.tyaw-r.yaw),Math.cos(r.tyaw-r.yaw))*k;r.pitch+=(r.tpitch-r.pitch)*k;
    r.lvl+=(r.tlvl-r.lvl)*Math.min(1,dt*20);r.av.pose(r.h,r.yaw,r.pitch,r.l,r.r,r.lvl,t+id.length,dt,1);
    if(r.voice){const p=r.voice.pan;if(p.positionX){p.positionX.value=r.h.x;p.positionY.value=r.h.y;p.positionZ.value=r.h.z}else p.setPosition(r.h.x,r.h.y,r.h.z)}
