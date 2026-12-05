@@ -22,7 +22,7 @@ input{width:100%;font:inherit;font-size:16px;padding:10px 14px;border:3px solid 
 #hud{position:fixed;top:12px;left:12px;display:none;gap:8px;flex-wrap:wrap;z-index:3;max-width:calc(100% - 24px)}
 .pill{background:#fffffff0;border:3px solid #1d1433;border-radius:999px;padding:4px 12px;font-weight:700;font-size:14px}
 #lvl{display:inline-block;width:46px;height:9px;border-radius:9px;background:#e6e0f0;vertical-align:middle;overflow:hidden}#lvl i{display:block;height:100%;width:0;background:#ff5d8f}
-#help{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:none;z-index:3;text-align:center;font-size:14px;max-width:calc(100% - 24px)}
+#help{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);display:none;z-index:3;text-align:center;font-size:14px;max-width:calc(100% - 24px)}
 #toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:4;font-size:20px;opacity:0;transition:opacity .3s;pointer-events:none}
 #cross{position:fixed;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:#fff;border:2px solid #1d1433;display:none;z-index:2}
 #VRButton{font-family:Fredoka,sans-serif!important}
@@ -39,7 +39,7 @@ input{width:100%;font:inherit;font-size:16px;padding:10px 14px;border:3px solid 
 <div class="small" id="modeinfo">Loading…</div>
 </div></div>
 <div id="hud"><span class="pill" id="pp">👥 1</span><span class="pill" id="mic">🎙️ …</span><span class="pill">🗣️ <span id="lvl"><i></i></span></span><span class="pill" id="rm"></span></div>
-<div id="help" class="pill">🖱️ Hold left/right click = slam a hand · drag mouse back = push · let go = FLING · Space = leap · ←/→ turn · G = be IT 🔥 · M mute · T yap</div>
+<div id="help" class="pill">🖱️ Hold left/right click = slam a hand · drag mouse back = push · let go = FLING · Space = leap · ←/→ turn · Q/E snap turn · G = be IT 🔥 · M mute · T yap</div>
 <div id="toast" class="pill"></div><div id="cross"></div>
 <script type="module">
 /* Internal notes (keep working on updates):
@@ -139,7 +139,7 @@ function makeAvatar(color,name){
  const body=new THREE.Group();root.add(body);
  const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.25,.2,12,32),fur);torso.castShadow=true;body.add(torso);
  S(.19,skin,0,-.03,-.15,body).scale.set(1,1.15,.5);
- const legs=[-1,1].map(s=>{const l=new THREE.Group();l.position.set(s*.13,-.3,0);body.add(l);
+ const legs=[-1,1].map(s=>{const l=new THREE.Group();l.position.set(s*.13,-.26,0);body.add(l);
   const m=new THREE.Mesh(new THREE.CapsuleGeometry(.075,.12,8,16),fur);m.position.y=-.1;l.add(m);S(.085,skin,0,-.21,-.05,l).scale.set(1,.6,1.4);return l});
  const tail=S(.07,fur,0,-.12,.25,body);
  const head=new THREE.Group();root.add(head);
@@ -164,7 +164,7 @@ function makeAvatar(color,name){
    fur.emissive.set(it?0x7a1a00:0)},
   pose(hp,yaw,pitch,lw,rw,lvl,t,dt,spd){
    head.position.copy(hp);head.rotation.set(pitch*.7,yaw,0,'YXZ');
-   const tp=V(0,-.47,0).add(hp);body.position.copy(tp);body.rotation.set(0,yaw,0);
+   const tp=V(0,-.4,0).add(hp);body.position.copy(tp);body.rotation.set(0,yaw,0);
    tag.position.set(hp.x,hp.y+.5,hp.z);
    const sw=Math.sin(t*9)*Math.min(spd,6)*.08+Math.sin(t*2)*.08;legs[0].rotation.x=sw;legs[1].rotation.x=-sw;tail.position.y=-.12+Math.sin(t*4)*.02;
    // face: talk → mouth opens, eyes widen, brows lift
@@ -186,17 +186,18 @@ function seg(m,a,b,r){m.position.copy(a).add(b).multiplyScalar(.5);const v=b.clo
 // ---------- local player ----------
 let myAv=null,started=false,yaw=0,pitch=0,lowGrav=false,gold=false,it=false,tagCool=0,tg=null,tt=0,myName='Monke';
 const vel=V(),hist=[],HR=.08;
-const hands=[0,1].map(i=>({s:i?1:-1,local:V(),world:V(),anch:false,anchor:V(),n:V(),cool:0,dx:i?.26:-.26,dy:-.27,dz:-.42,held:false}));
+const hands=[0,1].map(i=>({s:i?1:-1,local:V(),world:V(),anch:false,anchor:V(),n:V(),cool:0,dx:i?.26:-.26,dy:-.22,dz:-.42,held:false}));
 const spawn=()=>{rig.position.set(0,1.2,2).sub(V(camera.position.x,0,camera.position.z));vel.set(0,0,0);yaw=0;hist.length=0;hands.forEach(h=>h.anch=false)};
 // controllers
 const grips=[0,1].map(i=>{const g=renderer.xr.getControllerGrip(i);rig.add(g);g.addEventListener('connected',e=>{g.userData.side=e.data.handedness;g.userData.src=e.data});g.addEventListener('disconnected',()=>g.userData.side=null);return g});
-renderer.xr.addEventListener('sessionend',()=>{camera.position.set(0,0,0);camera.quaternion.identity();rig.position.y+=1})
+renderer.xr.addEventListener('sessionend',()=>{yaw+=rig.rotation.y;rig.rotation.y=0;camera.position.set(0,0,0);camera.quaternion.identity();rig.position.y+=1})
 // desktop input
 const keys={};let typed='',pushBoost=0;
 addEventListener('keydown',e=>{if(!started||e.target.tagName==='INPUT')return;keys[e.code]=true;
  typed=(typed+e.key.toLowerCase()).slice(-12);
  if(typed.endsWith('floaty')){lowGrav=!lowGrav;toast(lowGrav?'🌙 so... floaty':'🪨 heavy again');typed=''}
  if(e.code==='Space'){e.preventDefault();pushBoost=1}
+ if(e.code==='KeyQ')yaw+=Math.PI/4;if(e.code==='KeyE')yaw-=Math.PI/4;
  if(e.code==='KeyG'&&!it){it=true;toast("You're IT 🔥 tag someone with your hands!")}
  if(e.code==='KeyM'&&micStream){micOn=!micOn;micStream.getAudioTracks().forEach(t=>t.enabled=micOn);updMic()}});
 addEventListener('keyup',e=>keys[e.code]=false);
@@ -285,16 +286,19 @@ const clock=new THREE.Clock();
 function updateHands(dt){
  const vr=renderer.xr.isPresenting;
  for(const h of hands){
-  if(vr){const g=grips.find(g=>g.userData.side===(h.s<0?'left':'right'));if(g)h.local.copy(g.position).add(V(0,0,-.04).applyQuaternion(g.quaternion));else h.local.set(h.s*.25,-.4,-.3).add(camera.position)}
-  else{const ty=pushBoost>0&&h.anch?-1.1:h.held?-.86:-.27;h.dy+=(ty-h.dy)*Math.min(1,dt*16);
+  if(vr){const g=grips.find(g=>g.userData.side===(h.s<0?'left':'right'));if(g)h.local.copy(g.position).add(V(0,0,-.04).applyQuaternion(g.quaternion)).applyQuaternion(rig.quaternion);else h.local.set(h.s*.25,-.4,-.3).applyQuaternion(rig.quaternion).add(headOff())}
+  else{const ty=pushBoost>0&&h.anch?-.92:h.held?-.68:-.22;h.dy+=(ty-h.dy)*Math.min(1,dt*16);
    if(!h.held){h.dx+=(h.s*.26-h.dx)*Math.min(1,dt*8);h.dz+=(-.42-h.dz)*Math.min(1,dt*8)}
    h.local.set(h.dx,h.dy,h.dz).applyAxisAngle(UP,yaw).add(camera.position)}}}
-let wasAnch=false;
+let wasAnch=false,stickLatch=false;
+function headOff(){return camera.position.clone().applyQuaternion(rig.quaternion)}
+function turnRig(a){const piv=headOff().add(rig.position);rig.rotation.y+=a;rig.position.copy(piv.sub(headOff()));hands.forEach(h=>h.anch=false);sfx(260,.05,'sine',.12)}
 function physics(dt){
  const corr=V();let n=0;
  for(const h of hands){h.cool-=dt;const target=rig.position.clone().add(h.local);
+  if(h.anch){h.t+=dt;if(h.n.y<.65){h.anchor.y-=(.5+h.t*2.6)*dt;if(h.t>1.1||h.n.y<-.3){h.anch=false;h.cool=.35}}}
   if(h.anch){if(target.clone().sub(h.anchor).dot(h.n)>.025)h.anch=false;else{corr.add(h.anchor.clone().sub(target));n++;continue}}
-  if(h.cool<=0){const p=target.clone(),nn=pushOut(p,HR);if(nn){h.anch=true;h.anchor.copy(p);h.n.copy(nn);corr.add(p.sub(target));n++;sfx(140+Math.random()*60,.07,'sine',.35);
+  if(h.cool<=0){const p=target.clone(),nn=pushOut(p,HR);if(nn){h.anch=true;h.t=0;h.anchor.copy(p);h.n.copy(nn);corr.add(p.sub(target));n++;sfx(140+Math.random()*60,.07,'sine',.35);
    const src=grips.find(g=>g.userData.side===(h.s<0?'left':'right'))?.userData.src;src?.gamepad?.hapticActuators?.[0]?.pulse?.(.4,30)}}}
  if(pushBoost>0&&n){const av=hist.reduce((a,b)=>a.add(b),V()).divideScalar(hist.length||1);vel.copy(av).multiplyScalar(1.2).add(V(0,4.6,0)).addScaledVector(V(-Math.sin(yaw),0,-Math.cos(yaw)),1.6);
   hands.forEach(h=>{h.anch=false;h.cool=.3});n=0;wasAnch=false;hist.length=0;sfx(400,.18,'triangle',.25)}
@@ -302,8 +306,8 @@ function physics(dt){
  if(n){corr.divideScalar(n);rig.position.add(corr);hist.push(corr.clone().divideScalar(dt));if(hist.length>6)hist.shift();vel.set(0,0,0);wasAnch=true}
  else{if(wasAnch&&hist.length){const av=hist.reduce((a,b)=>a.add(b),V()).divideScalar(hist.length);if(av.length()>.6)vel.copy(av).multiplyScalar(1.15);if(vel.length()>8.5)vel.setLength(8.5);hist.length=0}
   wasAnch=false;vel.y-=(lowGrav?2.6:9.8)*dt;rig.position.addScaledVector(vel,dt)}
- const head=camera.position.clone().add(rig.position);
- for(const[off,r]of[[0,.2],[-.5,.3]]){const p=head.clone();p.y+=off;const q=p.clone(),nn=pushOut(q,r);
+ const head=headOff().add(rig.position);
+ for(const[off,r]of[[0,.2],[-.32,.3]]){const p=head.clone();p.y+=off;const q=p.clone(),nn=pushOut(q,r);
   if(nn){rig.position.add(q.sub(p));head.add(q);const vn=vel.dot(nn);if(vn<0)vel.addScaledVector(nn,-vn);if(nn.y>.6){const f=Math.pow(.02,dt);vel.x*=f;vel.z*=f}}}
  for(const h of hands)h.world.copy(h.anch?h.anchor:rig.position.clone().add(h.local));
  if(rig.position.y<-40){spawn();toast('🫠 oops, back to spawn')}}
@@ -312,6 +316,8 @@ renderer.setAnimationLoop(()=>{
  const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
  if(!renderer.xr.isPresenting){if(started){if(keys.ArrowLeft)yaw+=dt*2.2;if(keys.ArrowRight)yaw-=dt*2.2}camera.rotation.set(pitch,yaw,0,'YXZ')}
  if(started){
+  if(renderer.xr.isPresenting){let sx=0;for(const g of grips){const ax=g.userData.src?.gamepad?.axes;if(ax&&g.userData.side==='right')sx=ax[2]||ax[0]||0}
+   if(Math.abs(sx)>.65){if(!stickLatch){stickLatch=true;turnRig(sx>0?-Math.PI/4:Math.PI/4)}}else if(Math.abs(sx)<.3)stickLatch=false}
   updateHands(dt);physics(dt);readLevel(dt);
   const hp=camera.getWorldPosition(V()),e=new THREE.Euler().setFromQuaternion(camera.getWorldQuaternion(tmpQ),'YXZ');
   myAv.pose(hp,e.y,e.x,hands[0].world,hands[1].world,myLvl,t,dt,vel.length());myAv.setTag(myName,it);
