@@ -112,6 +112,7 @@
       <textarea id="input" rows="1" placeholder="Message your llama… (Enter = send, Shift+Enter = new line)"></textarea>
       <div id="row">
         <button id="attach" title="Attach text/code files or images">📎</button>
+        <button id="dice" title="Surprise me">🎲</button>
         <input type="file" id="fileIn" multiple hidden>
         <div id="files"></div>
         <button class="primary" id="send">Send ➤</button>
@@ -128,7 +129,7 @@
 
 <script>
 const API = 'http://localhost:11434';
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 const UPDATE_URL = 'https://raw.githubusercontent.com/isaacochoa529-boop/idk/llama-chat/llama-chat/version.txt';
 const $ = id => document.getElementById(id);
 const store = { get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}, set:(k,v)=>localStorage.setItem(k,JSON.stringify(v)) };
@@ -364,6 +365,8 @@ $('temp').oninput=e=>{ settings.temp=+e.target.value; $('tempVal').textContent=s
 function saveSettings(){ store.set('lc_settings',settings); }
 
 $('attach').onclick=()=>$('fileIn').click();
+const surprises=['Make a tiny HTML game where you dodge falling llamas, all in one file','Explain how the internet works like I am a llama','Write a rap battle between a cat and a toaster','Give me 5 weird but true facts about space','Make an HTML page with a button that makes confetti','Roast my PC (it is a Windows 10 laptop) in a friendly way','Invent a new holiday and tell me how to celebrate it','Write a mini mystery story in exactly 6 sentences','Make a spinning 3D rainbow donut in HTML with three.js'];
+$('dice').onclick=()=>{ $('input').value=surprises[Math.floor(Math.random()*surprises.length)]; autosize(); $('input').focus(); $('dice').animate([{transform:'rotate(0)'},{transform:'rotate(360deg)'}],{duration:400}); };
 $('fileIn').onchange=async e=>{
   for(const f of e.target.files){
     if(f.type.startsWith('image/')){
