@@ -128,7 +128,7 @@
 
 <script>
 const API = 'http://localhost:11434';
-const APP_VERSION = 2;
+const APP_VERSION = 3;
 const UPDATE_URL = 'https://raw.githubusercontent.com/isaacochoa529-boop/idk/llama-chat/llama-chat/version.txt';
 const $ = id => document.getElementById(id);
 const store = { get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}, set:(k,v)=>localStorage.setItem(k,JSON.stringify(v)) };
@@ -221,13 +221,28 @@ function renderLog(){
   const log=$('log'); log.innerHTML='';
   const c=chat();
   if(!c || !c.messages.length){
-    log.innerHTML=`<div id="empty"><div class="big" id="boop">🦙</div><h2>What are we cooking today?</h2><p>Your llama runs 100% on your PC. No cloud, no bill 💸🚫</p></div><div id="help"></div>`;
+    log.innerHTML=`<div id="empty"><div class="big" id="boop">🦙</div><h2>${greet()}</h2><p>Your llama runs 100% on your PC. No cloud, no bill 💸🚫</p></div><div id="help"></div>`;
     $('boop').onclick=boop; return;
   }
   c.messages.forEach(m=>log.appendChild(msgEl(m)));
   log.scrollTop=log.scrollHeight;
 }
 function renderAll(){ renderSidebar(); renderLog(); }
+
+/* random greetings */
+const greets=['What are we cooking today? 👨‍🍳','Ask me anything (except my weight) 🦙','No cap, I run on your RAM 🧢','Ready when you are, chief 🫡','Let him cook 🔥','Spit some knowledge? 🦙💦','Your PC is my house now 🏠'];
+function greet(){ return greets[Math.floor(Math.random()*greets.length)]; }
+
+/* llama rain 🦙🌧️ */
+function llamaRain(){
+  for(let i=0;i<40;i++){
+    const l=document.createElement('div'); l.textContent=Math.random()<.15?'✨':'🦙';
+    l.style.cssText=`position:fixed;top:-50px;left:${Math.random()*100}vw;font-size:${20+Math.random()*28}px;z-index:20;pointer-events:none;transition:transform ${2+Math.random()*2}s linear, opacity .5s ${3.5}s`;
+    document.body.appendChild(l);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{ l.style.transform=`translateY(${innerHeight+100}px) rotate(${Math.random()*720-360}deg)`; l.style.opacity=0; }));
+    setTimeout(()=>l.remove(),4500);
+  }
+}
 
 /* tiny fun extra: boop the llama */
 const boops=['🦙 *spits on you* (affectionately)','🦙 hey, personal space','🦙 I run on YOUR RAM, show some respect','🦙 boop received','🦙 no drama, just llama'];
@@ -377,7 +392,7 @@ renderAll(); loadModels(); checkUpdate();
 function toast(t,ms=4000){ const el=$('toast'); el.textContent=t; el.classList.add('on'); setTimeout(()=>el.classList.remove('on'),ms); }
 async function checkUpdate(){
   $('ver').textContent='v'+APP_VERSION;
-  const just=sessionStorage.getItem('lc_updated'); if(just){ sessionStorage.removeItem('lc_updated'); toast('🦙✨ Updated to v'+APP_VERSION+'!'); }
+  const just=sessionStorage.getItem('lc_updated'); if(just){ sessionStorage.removeItem('lc_updated'); toast('🦙✨ Updated to v'+APP_VERSION+'!'); llamaRain(); }
   if(location.host!=='127.0.0.1:47811') return; // only the .exe can install updates
   try{
     const latest=parseInt(await (await fetch(UPDATE_URL+'?t='+Date.now(),{cache:'no-store'})).text());
