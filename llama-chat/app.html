@@ -86,6 +86,10 @@
   .who .speak{background:none;border:none;padding:0 4px;cursor:pointer;opacity:.6}
   .who .speak:hover{opacity:1}
   button.on{background:var(--accent);border-color:var(--accent)}
+  .artCard{border:1px solid var(--accent);border-radius:12px;overflow:hidden;margin:10px 0;background:var(--panel)}
+  .artCard .codeHead{background:#221d40;color:#cfc8ff}
+  .artCard iframe{width:100%;height:420px;border:0;background:#fff;display:block}
+  .artCard img{display:block;max-width:100%;max-height:420px;margin:0 auto;background:#fff}
 </style>
 </head>
 <body>
@@ -141,7 +145,7 @@
 
 <script>
 const API = 'http://localhost:11434';
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 const UPDATE_URL = 'https://raw.githubusercontent.com/isaacochoa529-boop/idk/llama-chat/llama-chat/version.txt';
 const $ = id => document.getElementById(id);
 const store = { get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}, set:(k,v)=>localStorage.setItem(k,JSON.stringify(v)) };
@@ -151,6 +155,7 @@ let current = store.get('lc_current', null);
 let settings = store.get('lc_settings', {model:'', think:true, showThink:false, system:'', temp:0.7});
 settings.ctx ??= 16384;
 let imageModel = null, imgMode = false, art = null; // art = {code, kind}
+const ARTIFACT_HINT = 'If you make a web page, game, animation or app, put EVERYTHING (HTML, CSS and JavaScript) in ONE complete file inside a single ```html code block, so it can run right away. Load libraries from a CDN with <script src>.';
 const SVG_ART = 'You are an expert SVG illustrator. Reply with ONE complete, detailed SVG image (viewBox="0 0 512 512") inside a ```svg code block. Use a background, gradients, layered shapes, shading and lots of detail. No explanation outside the code block.';
 const nativeThink = store.get('lc_native', {}); // model -> true/false
 let pendingFiles = []; // {name, text} or {name, image(base64)}
@@ -194,8 +199,36 @@ function md(text){
 }
 function artKind(lang,code){
   if(lang==='svg' || /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(code)) return 'svg';
-  if(['html','htm'].includes(lang) || /^\s*<(!doctype|html)/i.test(code)) return 'html';
+  if(['html','htm','xhtml'].includes(lang) || /^\s*<(!doctype|html)/i.test(code)) return 'html';
+  if(['','xml','markup'].includes(lang) && /<(body|div|canvas|script|style|h1|button|main|section)[\s>]/i.test(code)) return 'html';
   return null;
+}
+/* turn a whole reply into one runnable artifact, even when the llama splits it into html + css + js */
+function buildArtifact(text){
+  if(!text) return null;
+  const blocks=[]; const re=/```([\w+-]*)[^\n]*\n([\s\S]*?)(```|$)/g; let m;
+  while((m=re.exec(text))){ blocks.push({lang:m[1].toLowerCase(),code:m[2]}); if(!m[3]) break; }
+  let html=null, svg=null; const css=[], js=[];
+  for(const b of blocks){
+    const k=artKind(b.lang,b.code);
+    if(k==='html') html=b.code; else if(k==='svg') svg=b.code;
+    else if(['css','scss'].includes(b.lang)) css.push(b.code);
+    else if(['js','javascript','jsx','mjs'].includes(b.lang)) js.push(b.code);
+  }
+  if(!html && !blocks.length){ // no code fences at all, but a page is in there
+    const i=text.search(/<!doctype html|<html[\s>]/i);
+    if(i>=0){ const e=text.search(/<\/html>/i); html=text.slice(i, e>i?e+7:undefined); }
+  }
+  if(!html && svg) return {code:svg,kind:'svg'};
+  const jsAll=js.join('\n;\n');
+  if(!html && !/document|canvas|THREE|window|alert\(/.test(jsAll)) return null;
+  let page=html||'<!DOCTYPE html><html><head><meta charset="utf-8"></head><body></body></html>';
+  const usesThree=/THREE\./.test(jsAll+page) && !/three(\.min)?\.js|three@|three\/build|importmap/i.test(page);
+  const head=(usesThree?'<script src="https://cdn.jsdelivr.net/npm/three@0.132.2/build/three.min.js"></'+'script><script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/controls/OrbitControls.js"></'+'script>':'')+(css.length?'<style>'+css.join('\n')+'</style>':'');
+  const tail=jsAll?'<script>'+jsAll+'</'+'script>':'';
+  if(head) page=/<\/head>/i.test(page)?page.replace(/<\/head>/i,head+'</head>'):head+page;
+  if(tail) page=/<\/body>/i.test(page)?page.replace(/<\/body>(?![\s\S]*<\/body>)/i,tail+'</body>'):page+tail;
+  return {code:page,kind:'html'};
 }
 function splitThink(text, emulate, final){
   // handles <think>…</think>, a missing opening tag, and stray tags
@@ -233,12 +266,30 @@ function msgEl(m){
   }
   return el;
 }
+function artCard(el,m,live){
+  el.querySelector('.artCard')?.remove();
+  if(live || m.error) return;
+  const a=buildArtifact(m.content); if(!a) return;
+  const card=document.createElement('div'); card.className='artCard';
+  card.innerHTML=`<div class="codeHead"><span>${a.kind==='svg'?'🎨 Image':'🖼️ Artifact'}</span><button class="artPlay">▶ Play here</button><button class="artBig">⛶ Open big</button></div>`;
+  card._art=a;
+  el.appendChild(card);
+  if(el===lastBot) showInline(card);
+}
+function showInline(card){
+  const a=card._art; if(card.querySelector('iframe,img')) return;
+  card.querySelector('.artPlay').style.display='none';
+  if(a.kind==='svg'){ const i=new Image(); i.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(a.code); card.appendChild(i); return; }
+  const f=document.createElement('iframe'); f.sandbox='allow-scripts allow-pointer-lock allow-modals'; f.srcdoc=a.code; card.appendChild(f);
+}
+let lastBot=null;
 function updateAssistant(el,m,live=false){
   const d=el.querySelector('details'), sum=d.querySelector('summary');
   d.style.display = m.thinking ? '' : 'none';
   d.querySelector('div').textContent = m.thinking||'';
   if(live && m.thinkingNow){ sum.textContent='🧠 Thinking…'; sum.className='pulse'; }
   else { sum.textContent=`🧠 Thought for ${((m.thinkMs||0)/1000).toFixed(1)}s`; sum.className=''; }
+  artCard(el,m,live);
   el.querySelector('.answer').innerHTML = m.error ? `<p class="err">⚠️ ${esc(m.error)}</p>` : (m.note&&m.content?`<p style="color:var(--dim);font-size:13px"><i>${esc(m.note)}</i></p>`:'')+md(m.content||'')+(m.image?`<img class="genimg" src="data:image/png;base64,${m.image}"><button class="pngdl">⬇️ Save image</button>`:'');
 }
 
@@ -319,7 +370,8 @@ async function send(){
   const bot={role:'assistant',model:asImage&&imageModel?imageModel:model,content:'',thinking:''};
   if(asImage && !imageModel) bot.svg=true;
   c.messages.push(bot);
-  const el=msgEl(bot); $('log').appendChild(el);
+  document.querySelectorAll('.artCard iframe').forEach(f=>{ f.remove(); }); document.querySelectorAll('.artPlay').forEach(b=>b.style.display='');
+  const el=msgEl(bot); lastBot=el; $('log').appendChild(el);
   if(settings.showThink) el.querySelector('details').open=true;
 
   controller=new AbortController(); setBusy(true);
@@ -338,7 +390,7 @@ async function send(){
     bot.thinkingNow=false; if(bot.t0&&!bot.thinkMs) bot.thinkMs=Date.now()-bot.t0;
     delete bot.t0; delete bot.raw; delete bot.native;
     updateAssistant(el,bot); controller=null; setBusy(false); save();
-    autoOpenArt(bot.content);
+
   }
 }
 
@@ -346,7 +398,7 @@ async function stream(c,bot,el,model,noThink=false){
   const think = settings.think && !noThink;
   const useNative = think ? nativeThink[model]!==false : false;
   const emulate = think && nativeThink[model]===false;
-  const sys=[settings.system, emulate?EMULATE:'', bot.svg?SVG_ART:''].filter(Boolean).join('\n\n');
+  const sys=[settings.system, emulate?EMULATE:'', bot.svg?SVG_ART:ARTIFACT_HINT].filter(Boolean).join('\n\n');
   const history=c.messages.filter(m=>m!==bot && !m.error).map(m=>{const o={role:m.role,content:m.content}; if(m.images) o.images=m.images; return o;});
   const body={model,stream:true,messages:(sys?[{role:'system',content:sys}]:[]).concat(history),options:{temperature:settings.temp,num_ctx:settings.ctx}};
   if(useNative) body.think=true;
@@ -422,10 +474,14 @@ $('log').addEventListener('click',e=>{
   if(t.classList.contains('speak')){ speak(t.closest('.msg').querySelector('.answer').innerText); return; }
   if(t.classList.contains('genimg')){ openArt(`<img src="${t.src}" style="max-width:100%">`,'img'); return; }
   if(t.classList.contains('pngdl')){ download(t.previousElementSibling.src,'llama-image.png'); return; }
+  const card=t.closest('.artCard');
+  if(card){ if(t.classList.contains('artPlay')) showInline(card);
+    if(t.classList.contains('artBig')){ card.querySelector('iframe')?.remove(); card.querySelector('.artPlay').style.display=''; openArt(card._art.code,card._art.kind); }
+    return; }
   const box=t.closest('.code'); if(!box) return;
   const code=box.querySelector('code').textContent, kind=box.dataset.kind;
   if(t.classList.contains('copy')){ navigator.clipboard.writeText(code); t.textContent='✅ Copied'; setTimeout(()=>t.textContent='📋 Copy',1200); }
-  if(t.classList.contains('run')) openArt(code,kind);
+  if(t.classList.contains('run')){ const c2=t.closest('.msg').querySelector('.artCard'); const a=(kind==='html'&&c2)?c2._art:{code,kind}; openArt(a.code,a.kind); }
   if(t.classList.contains('png')) svgToPng(code);
 });
 
