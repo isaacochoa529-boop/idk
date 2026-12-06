@@ -41,7 +41,9 @@ static int doUpdate(void){
   InternetCloseHandle(in); return ok;
 }
 
-static DWORD WINAPI waitEdge(LPVOID h){ WaitForSingleObject((HANDLE)h, INFINITE); ExitProcess(0); return 0; }
+static volatile DWORD lastSeen;
+/* quit once the app window has gone quiet for 3 minutes (the page pings every 20s) */
+static DWORD WINAPI watchdog(LPVOID x){ for(;;){ Sleep(5000); if(GetTickCount()-lastSeen>180000) ExitProcess(0); } return 0; }
 
 static int findEdge(char *out){
   const char *envs[]={"ProgramFiles(x86)","ProgramFiles","LOCALAPPDATA"}; char base[MAX_PATH];
@@ -51,14 +53,14 @@ static int findEdge(char *out){
   return 0;
 }
 
-static HANDLE launch(void){
+static void launch(void){
   char edge[MAX_PATH], data[MAX_PATH], cmd[2048];
   if(!findEdge(edge)){ MessageBoxA(0,"Microsoft Edge was not found, and Llama Chat needs it to open its window.","Llama Chat",MB_ICONERROR); ExitProcess(1); }
   SHGetFolderPathA(0,CSIDL_LOCAL_APPDATA,0,0,data); strcat(data,"\\LlamaChat"); CreateDirectoryA(data,0);
   snprintf(cmd,sizeof cmd,"\"%s\" --app=http://127.0.0.1:%d/ --user-data-dir=\"%s\\profile\" --no-first-run --no-default-browser-check --window-size=1100,800",edge,PORT,data);
   STARTUPINFOA si={sizeof si}; PROCESS_INFORMATION pi;
   if(!CreateProcessA(0,cmd,0,0,FALSE,0,0,0,&si,&pi)){ MessageBoxA(0,"Could not open the Llama Chat window.","Llama Chat",MB_ICONERROR); ExitProcess(1); }
-  CloseHandle(pi.hThread); return pi.hProcess;
+  CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
 }
 
 int WINAPI WinMain(HINSTANCE hi, HINSTANCE p, LPSTR c, int n){
@@ -71,11 +73,11 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE p, LPSTR c, int n){
   struct sockaddr_in a={0}; a.sin_family=AF_INET; a.sin_port=htons(PORT); a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
   if(bind(s,(struct sockaddr*)&a,sizeof a)!=0){ launch(); return 0; } /* already running: just open another window */
   listen(s,16);
-  CreateThread(0,0,waitEdge,launch(),0,0);
+  lastSeen=GetTickCount(); launch(); CreateThread(0,0,watchdog,0,0,0);
   for(;;){
     SOCKET cl=accept(s,0,0); if(cl==INVALID_SOCKET) continue;
     char buf[4096]; int got=recv(cl,buf,sizeof buf-1,0);
-    if(got>0){ buf[got]=0;
+    if(got>0){ buf[got]=0; lastSeen=GetTickCount();
       char hdr[256]; int hl;
       if(!strncmp(buf,"POST /update",12)){
         int ok=doUpdate();
@@ -87,6 +89,9 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE p, LPSTR c, int n){
         send(cl,hdr,hl,0);
         DWORD sent=0; while(sent<n){ int k=send(cl,pg+sent,n-sent,0); if(k<=0) break; sent+=k; }
         if(own) free((void*)pg);
+      } else if(!strncmp(buf,"GET /ping",9)){
+        hl=snprintf(hdr,sizeof hdr,"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+        send(cl,hdr,hl,0);
       } else {
         hl=snprintf(hdr,sizeof hdr,"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         send(cl,hdr,hl,0);

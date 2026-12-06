@@ -128,7 +128,7 @@
 
 <script>
 const API = 'http://localhost:11434';
-const APP_VERSION = 3;
+const APP_VERSION = 4;
 const UPDATE_URL = 'https://raw.githubusercontent.com/isaacochoa529-boop/idk/llama-chat/llama-chat/version.txt';
 const $ = id => document.getElementById(id);
 const store = { get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}, set:(k,v)=>localStorage.setItem(k,JSON.stringify(v)) };
@@ -394,6 +394,7 @@ async function checkUpdate(){
   $('ver').textContent='v'+APP_VERSION;
   const just=sessionStorage.getItem('lc_updated'); if(just){ sessionStorage.removeItem('lc_updated'); toast('🦙✨ Updated to v'+APP_VERSION+'!'); llamaRain(); }
   if(location.host!=='127.0.0.1:47811') return; // only the .exe can install updates
+  setInterval(()=>fetch('/ping').catch(()=>{}),20000); // keeps the launcher alive while this window is open
   try{
     const latest=parseInt(await (await fetch(UPDATE_URL+'?t='+Date.now(),{cache:'no-store'})).text());
     if(!(latest>APP_VERSION) || controller) return;
