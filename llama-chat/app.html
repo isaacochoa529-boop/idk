@@ -66,11 +66,6 @@
   #settings.on{display:flex}
   #settings textarea{width:100%;height:70px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px}
   #settings label{font-size:13px;color:var(--dim)}
-  #modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:9}
-  #modal.on{display:flex}
-  #modal .win{width:min(1000px,92vw);height:80vh;background:var(--panel);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
-  #modal .bar{display:flex;justify-content:space-between;align-items:center;padding:8px 12px}
-  #modal iframe{flex:1;border:0;background:#fff}
   #help{max-width:640px;margin:40px auto;background:var(--panel);border:1px solid var(--danger);border-radius:12px;padding:16px 20px;display:none}
   #help code{background:var(--panel2);padding:2px 6px;border-radius:4px}
   #empty{text-align:center;color:var(--dim);margin-top:12vh}
@@ -79,6 +74,18 @@
   #toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--accent);color:#fff;padding:10px 18px;border-radius:999px;font-weight:600;opacity:0;transition:.3s;pointer-events:none;z-index:10}
   #toast.on{opacity:1;transform:translateX(-50%)}
   #ver{font-size:11px;color:var(--dim);opacity:.6}
+  #art{width:46%;min-width:340px;border-left:1px solid var(--line);background:var(--panel);display:none;flex-direction:column}
+  #art.on{display:flex}
+  .artBar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line)}
+  .artBar b{flex:1}
+  .artBar button{padding:3px 10px;font-size:13px}
+  #artFrame{flex:1;border:0;background:#fff}
+  #artCode{flex:1;margin:0;padding:12px;overflow:auto;display:none;font:13px Consolas,monospace;white-space:pre-wrap}
+  .svgimg,.genimg{display:block;max-width:min(380px,100%);border-radius:10px;background:#fff;margin:6px 0;cursor:zoom-in}
+  .code details summary{cursor:pointer;padding:6px 12px;font-size:12px;color:var(--dim)}
+  .who .speak{background:none;border:none;padding:0 4px;cursor:pointer;opacity:.6}
+  .who .speak:hover{opacity:1}
+  button.on{background:var(--accent);border-color:var(--accent)}
 </style>
 </head>
 <body>
@@ -107,12 +114,16 @@
       <textarea id="system" placeholder="e.g. You are a funny pirate who explains code."></textarea>
       <label>Creativity (temperature): <b id="tempVal">0.7</b></label>
       <input type="range" id="temp" min="0" max="1.5" step="0.1" value="0.7">
+      <label>🧠 Memory (context size). Bigger remembers longer chats and files, but uses more RAM</label>
+      <select id="ctx"><option value="4096">4K (light)</option><option value="8192">8K</option><option value="16384">16K (recommended)</option><option value="32768">32K</option><option value="65536">64K (needs lots of RAM)</option><option value="131072">128K (beast mode 🔥)</option></select>
     </div>
     <div id="box">
       <textarea id="input" rows="1" placeholder="Message your llama… (Enter = send, Shift+Enter = new line)"></textarea>
       <div id="row">
         <button id="attach" title="Attach text/code files or images">📎</button>
         <button id="dice" title="Surprise me">🎲</button>
+        <button id="imgMode" title="Image mode: the llama makes a picture">🎨</button>
+        <button id="mic" title="Talk instead of typing">🎤</button>
         <input type="file" id="fileIn" multiple hidden>
         <div id="files"></div>
         <button class="primary" id="send">Send ➤</button>
@@ -121,15 +132,16 @@
   </div>
 </main>
 
+<aside id="art">
+  <div class="artBar"><b id="artTitle">🖼️ Artifact</b><button id="artTab">💻 Code</button><button id="artPop" title="Bigger">⛶</button><button id="artDl" title="Download">⬇️</button><button id="artClose">✕</button></div>
+  <iframe id="artFrame" sandbox="allow-scripts allow-pointer-lock allow-modals"></iframe>
+  <pre id="artCode"></pre>
+</aside>
 <div id="toast"></div>
-<div id="modal"><div class="win">
-  <div class="bar"><b>▶ Live preview</b><button id="closeModal">✕ Close</button></div>
-  <iframe id="frame" sandbox="allow-scripts allow-pointer-lock"></iframe>
-</div></div>
 
 <script>
 const API = 'http://localhost:11434';
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 const UPDATE_URL = 'https://raw.githubusercontent.com/isaacochoa529-boop/idk/llama-chat/llama-chat/version.txt';
 const $ = id => document.getElementById(id);
 const store = { get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}, set:(k,v)=>localStorage.setItem(k,JSON.stringify(v)) };
@@ -137,6 +149,9 @@ const store = { get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}ca
 let chats = store.get('lc_chats', []);
 let current = store.get('lc_current', null);
 let settings = store.get('lc_settings', {model:'', think:true, showThink:false, system:'', temp:0.7});
+settings.ctx ??= 16384;
+let imageModel = null, imgMode = false, art = null; // art = {code, kind}
+const SVG_ART = 'You are an expert SVG illustrator. Reply with ONE complete, detailed SVG image (viewBox="0 0 512 512") inside a ```svg code block. Use a background, gradients, layered shapes, shading and lots of detail. No explanation outside the code block.';
 const nativeThink = store.get('lc_native', {}); // model -> true/false
 let pendingFiles = []; // {name, text} or {name, image(base64)}
 let controller = null;
@@ -169,9 +184,18 @@ function md(text){
     if(i%2===0) return mdText(part);
     const nl=part.indexOf('\n'); const lang=(nl<0?part:part.slice(0,nl)).trim().toLowerCase();
     const code=nl<0?'':part.slice(nl+1);
-    const runnable = ['html','htm'].includes(lang) || /^\s*<(!doctype|html)/i.test(code);
-    return `<div class="code"><div class="codeHead"><span>${esc(lang||'code')}</span>${runnable?'<button class="run">▶ Run</button>':''}<button class="copy">📋 Copy</button></div><pre><code>${esc(code)}</code></pre></div>`;
+    const kind = artKind(lang,code);
+    if(kind==='svg'){
+      const done=/<\/svg>/i.test(code);
+      return `<div class="code" data-kind="svg">${done?`<img class="svgimg run" title="Open in the panel" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(code)}">`:'<p class="pulse" style="padding:10px">🎨 Drawing…</p>'}<div class="codeHead"><span>svg image</span><button class="run">🖼️ Open</button><button class="png">⬇️ PNG</button><button class="copy">📋 Copy</button></div><details><summary>Show code</summary><pre><code>${esc(code)}</code></pre></details></div>`;
+    }
+    return `<div class="code" data-kind="${kind||''}"><div class="codeHead"><span>${esc(lang||'code')}</span>${kind?'<button class="run">▶ Open</button>':''}<button class="copy">📋 Copy</button></div><pre><code>${esc(code)}</code></pre></div>`;
   }).join('');
+}
+function artKind(lang,code){
+  if(lang==='svg' || /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(code)) return 'svg';
+  if(['html','htm'].includes(lang) || /^\s*<(!doctype|html)/i.test(code)) return 'html';
+  return null;
 }
 function splitThink(text, emulate, final){
   // handles <think>…</think>, a missing opening tag, and stray tags
@@ -185,7 +209,7 @@ function splitThink(text, emulate, final){
 }
 /* ---------- rendering ---------- */
 function chat(){ return chats.find(c=>c.id===current); }
-function save(){ store.set('lc_chats',chats); store.set('lc_current',current); }
+function save(){ try{ store.set('lc_chats',chats); store.set('lc_current',current); }catch(e){ toast('💾 Storage is full. Delete some old chats 🗑️'); } }
 
 function renderSidebar(){
   $('chats').innerHTML='';
@@ -204,7 +228,7 @@ function msgEl(m){
     el.querySelector('.bubble').textContent=m.display??m.content;
     (m.images||[]).forEach(b=>{ const img=new Image(); img.src='data:image/*;base64,'+b; el.querySelector('.bubble').appendChild(img); });
   } else {
-    el.innerHTML=`<div class="who">🦙 ${esc(m.model||'llama')}</div><details class="think"><summary></summary><div></div></details><div class="answer"></div>`;
+    el.innerHTML=`<div class="who">🦙 ${esc(m.model||'llama')}<button class="speak" title="Read aloud">🔊</button></div><details class="think"><summary></summary><div></div></details><div class="answer"></div>`;
     updateAssistant(el,m);
   }
   return el;
@@ -215,7 +239,7 @@ function updateAssistant(el,m,live=false){
   d.querySelector('div').textContent = m.thinking||'';
   if(live && m.thinkingNow){ sum.textContent='🧠 Thinking…'; sum.className='pulse'; }
   else { sum.textContent=`🧠 Thought for ${((m.thinkMs||0)/1000).toFixed(1)}s`; sum.className=''; }
-  el.querySelector('.answer').innerHTML = m.error ? `<p class="err">⚠️ ${esc(m.error)}</p>` : (m.note&&m.content?`<p style="color:var(--dim);font-size:13px"><i>${esc(m.note)}</i></p>`:'')+md(m.content||'');
+  el.querySelector('.answer').innerHTML = m.error ? `<p class="err">⚠️ ${esc(m.error)}</p>` : (m.note&&m.content?`<p style="color:var(--dim);font-size:13px"><i>${esc(m.note)}</i></p>`:'')+md(m.content||'')+(m.image?`<img class="genimg" src="data:image/png;base64,${m.image}"><button class="pngdl">⬇️ Save image</button>`:'');
 }
 
 function renderLog(){
@@ -253,7 +277,9 @@ function boop(){ $('mood').textContent=boops[Math.floor(Math.random()*boops.leng
 async function loadModels(){
   try{
     const r=await fetch(API+'/api/tags'); const j=await r.json();
-    const names=j.models.map(m=>m.name).sort();
+    const all=j.models.map(m=>m.name).sort();
+    imageModel=all.find(n=>/z-image|flux/i.test(n))||null;
+    const names=all.filter(n=>n!==imageModel);
     $('model').innerHTML=names.map(n=>`<option>${esc(n)}</option>`).join('') || '<option value="">(no models — run: ollama pull llama3.2)</option>';
     if(names.includes(settings.model)) $('model').value=settings.model; else settings.model=$('model').value;
   }catch(e){
@@ -282,21 +308,24 @@ async function send(){
   const c=chat();
   let content=text; const images=[];
   pendingFiles.forEach(f=>{ if(f.image) images.push(f.image); else content+=`\n\nFile: ${f.name}\n\`\`\`\n${f.text}\n\`\`\``; });
-  const userMsg={role:'user',content,display:text+(pendingFiles.length?`\n📎 ${pendingFiles.map(f=>f.name).join(', ')}`:'')};
+  const asImage=imgMode; if(asImage){ content='Draw this picture: '+content; }
+  const userMsg={role:'user',content,display:(asImage?'🎨 ':'')+text+(pendingFiles.length?`\n📎 ${pendingFiles.map(f=>f.name).join(', ')}`:'')};
   if(images.length) userMsg.images=images;
   c.messages.push(userMsg);
   $('input').value=''; pendingFiles=[]; $('files').textContent=''; autosize();
   save(); renderAll();
 
   const model=settings.model;
-  const bot={role:'assistant',model,content:'',thinking:''};
+  const bot={role:'assistant',model:asImage&&imageModel?imageModel:model,content:'',thinking:''};
+  if(asImage && !imageModel) bot.svg=true;
   c.messages.push(bot);
   const el=msgEl(bot); $('log').appendChild(el);
   if(settings.showThink) el.querySelector('details').open=true;
 
   controller=new AbortController(); setBusy(true);
   try{
-    await stream(c,bot,el,model);
+    if(asImage && imageModel){ await genImage(text,bot,el); }
+    else await stream(c,bot,el,model);
     if(!bot.content.trim() && bot.thinking && !controller.signal.aborted){
       // it thought but never answered: ask again with thinking off so you always get a reply
       setMood('🦙😵 overthought it, answering directly…');
@@ -309,6 +338,7 @@ async function send(){
     bot.thinkingNow=false; if(bot.t0&&!bot.thinkMs) bot.thinkMs=Date.now()-bot.t0;
     delete bot.t0; delete bot.raw; delete bot.native;
     updateAssistant(el,bot); controller=null; setBusy(false); save();
+    autoOpenArt(bot.content);
   }
 }
 
@@ -316,9 +346,9 @@ async function stream(c,bot,el,model,noThink=false){
   const think = settings.think && !noThink;
   const useNative = think ? nativeThink[model]!==false : false;
   const emulate = think && nativeThink[model]===false;
-  const sys=[settings.system, emulate?EMULATE:''].filter(Boolean).join('\n\n');
+  const sys=[settings.system, emulate?EMULATE:'', bot.svg?SVG_ART:''].filter(Boolean).join('\n\n');
   const history=c.messages.filter(m=>m!==bot && !m.error).map(m=>{const o={role:m.role,content:m.content}; if(m.images) o.images=m.images; return o;});
-  const body={model,stream:true,messages:(sys?[{role:'system',content:sys}]:[]).concat(history),options:{temperature:settings.temp,num_ctx:8192}};
+  const body={model,stream:true,messages:(sys?[{role:'system',content:sys}]:[]).concat(history),options:{temperature:settings.temp,num_ctx:settings.ctx}};
   if(useNative) body.think=true;
   else if(!think && nativeThink[model]===true) body.think=false;
 
@@ -388,16 +418,80 @@ $('fileIn').onchange=async e=>{
 };
 
 $('log').addEventListener('click',e=>{
-  const box=e.target.closest('.code'); if(!box) return;
-  const code=box.querySelector('code').textContent;
-  if(e.target.classList.contains('copy')){ navigator.clipboard.writeText(code); e.target.textContent='✅ Copied'; setTimeout(()=>e.target.textContent='📋 Copy',1200); }
-  if(e.target.classList.contains('run')){ $('frame').srcdoc=code; $('modal').classList.add('on'); }
+  const t=e.target;
+  if(t.classList.contains('speak')){ speak(t.closest('.msg').querySelector('.answer').innerText); return; }
+  if(t.classList.contains('genimg')){ openArt(`<img src="${t.src}" style="max-width:100%">`,'img'); return; }
+  if(t.classList.contains('pngdl')){ download(t.previousElementSibling.src,'llama-image.png'); return; }
+  const box=t.closest('.code'); if(!box) return;
+  const code=box.querySelector('code').textContent, kind=box.dataset.kind;
+  if(t.classList.contains('copy')){ navigator.clipboard.writeText(code); t.textContent='✅ Copied'; setTimeout(()=>t.textContent='📋 Copy',1200); }
+  if(t.classList.contains('run')) openArt(code,kind);
+  if(t.classList.contains('png')) svgToPng(code);
 });
-$('closeModal').onclick=()=>{ $('modal').classList.remove('on'); $('frame').srcdoc=''; };
+
+/* ---------- artifacts panel ---------- */
+function openArt(code,kind){
+  art={code,kind};
+  $('artTitle').textContent = kind==='svg'?'🎨 Image':kind==='img'?'🖼️ Image':'🖼️ Artifact';
+  $('artFrame').srcdoc = kind==='html' ? code : `<body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#fff">${code}</body><style>svg{max-width:100%;max-height:100vh;height:auto}</style>`;
+  $('artCode').textContent=code; showArtTab('preview'); $('art').classList.add('on');
+}
+function autoOpenArt(text){
+  const re=/```(\w*)\n([\s\S]*?)```/g; let m, last=null;
+  while((m=re.exec(text||''))) { const k=artKind(m[1].toLowerCase(),m[2]); if(k) last={code:m[2],kind:k}; }
+  if(last) openArt(last.code,last.kind);
+}
+function showArtTab(tab){
+  const code=tab==='code'; $('artFrame').style.display=code?'none':''; $('artCode').style.display=code?'block':'none';
+  $('artTab').textContent=code?'👀 Preview':'💻 Code';
+}
+$('artTab').onclick=()=>showArtTab($('artCode').style.display==='block'?'preview':'code');
+$('artClose').onclick=()=>{ $('art').classList.remove('on'); $('artFrame').srcdoc=''; };
+$('artPop').onclick=()=>{ const a=$('art'); a.style.width = a.style.width==='75%'?'':'75%'; };
+$('artDl').onclick=()=>{ if(!art) return;
+  if(art.kind==='img') return download(art.code.match(/src="([^"]+)"/)[1],'llama-image.png');
+  download(URL.createObjectURL(new Blob([art.code],{type:art.kind==='svg'?'image/svg+xml':'text/html'})), art.kind==='svg'?'llama-art.svg':'llama-page.html'); };
+function download(url,name){ const a=document.createElement('a'); a.href=url; a.download=name; a.click(); }
+function svgToPng(code){
+  const img=new Image(); img.onload=()=>{ const c=document.createElement('canvas'); c.width=1024; c.height=1024*(img.height/img.width||1);
+    const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(img,0,0,c.width,c.height); download(c.toDataURL('image/png'),'llama-art.png'); };
+  img.onerror=()=>toast('😵 That drawing has broken code, so it cannot be saved as PNG');
+  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(code);
+}
+
+/* ---------- real image models (if your Ollama has one) ---------- */
+async function genImage(prompt,bot,el){
+  setMood('🦙🎨 painting…');
+  const r=await fetch(API+'/api/generate',{method:'POST',body:JSON.stringify({model:imageModel,prompt,stream:false}),signal:controller.signal});
+  const j=await r.json(); if(j.error) throw new Error(j.error);
+  const img=j.image||(j.images&&j.images[0]); if(!img) throw new Error('Ollama did not send back an image');
+  bot.image=img; bot.content='Here you go 🎨';
+}
+
+/* ---------- voice ---------- */
+function speak(text){
+  if(speechSynthesis.speaking){ speechSynthesis.cancel(); return; }
+  speechSynthesis.speak(new SpeechSynthesisUtterance(text.replace(/[*#`]/g,'')));
+}
+const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!Rec) $('mic').style.display='none';
+let rec=null;
+$('mic').onclick=()=>{
+  if(rec){ rec.stop(); return; }
+  rec=new Rec(); rec.interimResults=false; rec.lang=navigator.language||'en-US';
+  rec.onresult=e=>{ $('input').value+=($('input').value?' ':'')+e.results[0][0].transcript; autosize(); };
+  rec.onend=()=>{ rec=null; $('mic').classList.remove('on'); };
+  rec.onerror=e=>toast('🎤 '+(e.error==='not-allowed'?'Microphone blocked. Allow it and try again':'Could not hear you: '+e.error));
+  $('mic').classList.add('on'); rec.start();
+};
+$('imgMode').onclick=()=>{ imgMode=!imgMode; $('imgMode').classList.toggle('on',imgMode);
+  $('input').placeholder=imgMode?'🎨 Describe a picture… (e.g. a llama surfing at sunset)':'Message your llama… (Enter = send, Shift+Enter = new line)';
+  if(imgMode) toast(imageModel?'🎨 Image mode: using '+imageModel:'🎨 Image mode: the llama will draw it with code'); };
+$('ctx').onchange=e=>{ settings.ctx=+e.target.value; saveSettings(); };
 
 /* init */
 $('think').checked=settings.think; $('showThink').checked=settings.showThink;
-$('system').value=settings.system; $('temp').value=settings.temp; $('tempVal').textContent=settings.temp;
+$('system').value=settings.system; $('ctx').value=settings.ctx; $('temp').value=settings.temp; $('tempVal').textContent=settings.temp;
 renderAll(); loadModels(); checkUpdate();
 
 /* ---------- auto-update ---------- */
