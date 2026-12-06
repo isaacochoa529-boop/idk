@@ -129,7 +129,7 @@
 
 <script>
 const API = 'http://localhost:11434';
-const APP_VERSION = 5;
+const APP_VERSION = 6;
 const UPDATE_URL = 'https://raw.githubusercontent.com/isaacochoa529-boop/idk/llama-chat/llama-chat/version.txt';
 const $ = id => document.getElementById(id);
 const store = { get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}, set:(k,v)=>localStorage.setItem(k,JSON.stringify(v)) };
@@ -215,7 +215,7 @@ function updateAssistant(el,m,live=false){
   d.querySelector('div').textContent = m.thinking||'';
   if(live && m.thinkingNow){ sum.textContent='🧠 Thinking…'; sum.className='pulse'; }
   else { sum.textContent=`🧠 Thought for ${((m.thinkMs||0)/1000).toFixed(1)}s`; sum.className=''; }
-  el.querySelector('.answer').innerHTML = m.error ? `<p class="err">⚠️ ${esc(m.error)}</p>` : md(m.content||'');
+  el.querySelector('.answer').innerHTML = m.error ? `<p class="err">⚠️ ${esc(m.error)}</p>` : (m.note&&m.content?`<p style="color:var(--dim);font-size:13px"><i>${esc(m.note)}</i></p>`:'')+md(m.content||'');
 }
 
 function renderLog(){
@@ -295,7 +295,15 @@ async function send(){
   if(settings.showThink) el.querySelector('details').open=true;
 
   controller=new AbortController(); setBusy(true);
-  try{ await stream(c,bot,el,model); }
+  try{
+    await stream(c,bot,el,model);
+    if(!bot.content.trim() && bot.thinking && !controller.signal.aborted){
+      // it thought but never answered: ask again with thinking off so you always get a reply
+      setMood('🦙😵 overthought it, answering directly…');
+      bot.thinkMs=Date.now()-bot.t0; bot.native=bot.thinking; bot.note='🦙 Overthought it, so here is a direct answer.';
+      await stream(c,bot,el,model,true);
+    }
+  }
   catch(e){ if(e.name!=='AbortError') bot.error=e.message; }
   finally{
     bot.thinkingNow=false; if(bot.t0&&!bot.thinkMs) bot.thinkMs=Date.now()-bot.t0;
@@ -304,19 +312,20 @@ async function send(){
   }
 }
 
-async function stream(c,bot,el,model){
-  const useNative = settings.think ? nativeThink[model]!==false : false;
-  const emulate = settings.think && nativeThink[model]===false;
+async function stream(c,bot,el,model,noThink=false){
+  const think = settings.think && !noThink;
+  const useNative = think ? nativeThink[model]!==false : false;
+  const emulate = think && nativeThink[model]===false;
   const sys=[settings.system, emulate?EMULATE:''].filter(Boolean).join('\n\n');
   const history=c.messages.filter(m=>m!==bot && !m.error).map(m=>{const o={role:m.role,content:m.content}; if(m.images) o.images=m.images; return o;});
-  const body={model,stream:true,messages:(sys?[{role:'system',content:sys}]:[]).concat(history),options:{temperature:settings.temp}};
+  const body={model,stream:true,messages:(sys?[{role:'system',content:sys}]:[]).concat(history),options:{temperature:settings.temp,num_ctx:8192}};
   if(useNative) body.think=true;
-  else if(!settings.think && nativeThink[model]===true) body.think=false;
+  else if(!think && nativeThink[model]===true) body.think=false;
 
   const r=await fetch(API+'/api/chat',{method:'POST',body:JSON.stringify(body),signal:controller.signal});
   if(!r.ok){
     const err=(await r.text());
-    if(useNative && /think/i.test(err)){ nativeThink[model]=false; store.set('lc_native',nativeThink); return stream(c,bot,el,model); } // retry with emulated thinking
+    if(useNative && /think/i.test(err)){ nativeThink[model]=false; store.set('lc_native',nativeThink); return stream(c,bot,el,model,noThink); } // retry with emulated thinking
     throw new Error(err);
   }
   if(useNative){ nativeThink[model]=true; store.set('lc_native',nativeThink); }
